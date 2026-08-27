@@ -5,11 +5,18 @@
 # --------------------
 # - Compares predicted clusters against ground truth labels.
 # - All metrics require >= 2 labels; returns NA otherwise.
+# - Plus one intrinsic score: Newman-Girvan modularity of the predicted
+#   partition on the KNN connectivity graph it was clustered from. Read from
+#   --neighbors_h5, a module-local flag until the CLUST-M contract carries it;
+#   NA when the plan does not supply it.
 
 suppressPackageStartupMessages({
   library(poem)
   library(jsonlite)
   library(data.table)
+  library(rhdf5)
+  library(Matrix)
+  library(igraph)
 })
 
 
@@ -25,10 +32,13 @@ METRICS <- c(
 
 # arg parsing
 source("src/common/cli.R")
+source("src/graph_utils.R")
 p <- arg_parser("CLUST-M module")
 p <- add_base_args(p)                    # --output_dir, --name
 p <- add_stage_args(p, "CLUST-M")     # the stage I/O contract
 # your own method params — argparser directly (its add_argument requires `help`):
+p <- add_argument(p, "--neighbors_h5", type = "character",
+                  help = "Neighbors H5 the clustering was run on (enables modularity)")
 args <- parse_args(p)                    # argparser's own parser
 
 # logging
@@ -64,8 +74,13 @@ if (n_labels >= 2) {
   scores <- setNames(as.list(rep(NA_real_, length(METRICS))), METRICS)
 }
 
+# Intrinsic: how well the predicted partition cuts the graph it was built from.
+mod <- if (is.na(args$neighbors_h5)) list(modularity = NA_real_, n_cells = 0L) else
+  modularity_from_graph(args$neighbors_h5, pred$cell_id, pred$cluster)
+
 result <- c(
-  list(n_cells = n_cells, n_labels = n_labels, n_dropped = n_dropped),
+  list(n_cells = n_cells, n_labels = n_labels, n_dropped = n_dropped,
+       modularity = mod$modularity, modularity_n_cells = mod$n_cells),
   scores
 )
 out <- file.path(args$output_dir, sprintf("%s_cluster_metrics.json", args$name))

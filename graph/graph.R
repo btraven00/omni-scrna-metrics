@@ -31,6 +31,7 @@ METRICS <- c(
 
 # arg parsing
 source("src/common/cli.R")
+source("src/graph_utils.R")
 p <- arg_parser("GRAPH-M module")
 p <- add_base_args(p)                    # --output_dir, --name
 p <- add_stage_args(p, "GRAPH-M")     # the stage I/O contract
@@ -45,18 +46,6 @@ for (i in 1:length(args)) {
 }
 cat(sprintf("----------------------------------\n"))
 
-
-read_csr_h5 <- function(path) {
-  cell_ids <- as.character(h5read(path, "cell_ids"))
-  data <- as.numeric(h5read(path, "data"))
-  indices <- as.integer(h5read(path, "indices")) + 1L # 0-indexed → 1-indexed
-  indptr <- as.integer(h5read(path, "indptr"))
-  n <- length(indptr) - 1L
-  rows <- rep(seq_len(n), diff(indptr))
-  mat <- sparseMatrix(i = rows, j = indices, x = data, dims = c(n, n))
-  rownames(mat) <- colnames(mat) <- cell_ids
-  mat
-}
 
 dir.create(args$output_dir, showWarnings = FALSE, recursive = TRUE)
 
