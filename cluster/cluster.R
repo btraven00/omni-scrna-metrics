@@ -60,6 +60,13 @@ merged <- merge(pred, truth, by = "cell_id", all = FALSE)
 n_cells <- nrow(merged)
 n_dropped <- nrow(pred) - n_cells
 n_labels <- length(unique(merged$truths))
+# Clusters the arm actually returned, counted AFTER the join so it is consistent
+# with the metrics below -- a cluster made entirely of cells the truth does not
+# cover contributes to neither. n_labels is the truth's count; without k_found
+# beside it there is no way to tell a genuinely poor partition from one that is
+# merely at the wrong granularity, and at fixed resolution ARI ranks largely by
+# this number.
+k_found <- length(unique(merged$cluster))
 
 if (n_labels >= 2) {
   result_df <- getPartitionMetrics(
@@ -79,7 +86,7 @@ mod <- if (is.na(args$neighbors_h5)) list(modularity = NA_real_, n_cells = 0L) e
   modularity_from_graph(args$neighbors_h5, pred$cell_id, pred$cluster)
 
 result <- c(
-  list(n_cells = n_cells, n_labels = n_labels, n_dropped = n_dropped,
+  list(n_cells = n_cells, n_labels = n_labels, k_found = k_found, n_dropped = n_dropped,
        modularity = mod$modularity, modularity_n_cells = mod$n_cells),
   scores
 )
