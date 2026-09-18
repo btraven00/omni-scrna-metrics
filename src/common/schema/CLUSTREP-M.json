@@ -1,8 +1,0 @@
-{
-  "stage": "CLUSTREP-M",
-  "version": "0.1.0",
-  "benchmark": "omni-scrna/split-stages-plan",
-  "args": [
-    { "flag": "--clusters_repeats_tsv", "type": "path", "help": "Repeated clusterings TSV (cell_id, repeat_0..repeat_N)" }
-  ]
-}
