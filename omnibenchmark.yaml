@@ -10,6 +10,7 @@ entrypoints:
   integration-r: integration/integration.R
   integration-py: integration/integration.py
   bounds-py: bounds/bounds.py
+  stability-py: stability/stability.py
 
 # Pointed to shared CLI helper code
 templates:
