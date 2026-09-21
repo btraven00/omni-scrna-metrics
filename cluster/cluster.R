@@ -1,5 +1,5 @@
 #!/usr/bin/env Rscript
-# Partition metrics (R/poem) for omnibenchmark.
+# Partition metrics for omnibenchmark.
 #
 # Implementation notes
 # --------------------
@@ -10,8 +10,19 @@
 #   --neighbors_h5, a module-local flag until the CLUST-M contract carries it;
 #   NA when the plan does not supply it.
 
+# NOT `library(poem)`. poem Imports SpatialExperiment and elsa for its spatial
+# metrics, which this module never uses, and loading them costs 9.8s of the
+# ~10.8s job -- 19 of the 32 hours of a full run, repeated 5,146 times, for
+# metrics whose own compute is milliseconds. aricode and clevr are poem's own
+# dependencies for these quantities and load in 0.9s together.
+#
+# Verified against poem on 40 real partitions (see validate_vs_poem.R):
+#   ARI, AMI (aricode)            max|diff| <= 1.1e-16
+#   VM, EH, EC (clevr)            max|diff| == 0
+#   FM                            see fmeasure() below -- NOT Fowlkes-Mallows
 suppressPackageStartupMessages({
-  library(poem)
+  library(aricode)
+  library(clevr)
   library(jsonlite)
   library(data.table)
   library(rhdf5)
@@ -20,7 +31,47 @@ suppressPackageStartupMessages({
 })
 
 
-# Add or remove metrics here; must be valid for level = "dataset".
+# poem's "FM" is NOT the Fowlkes-Mallows index, despite the name: it dispatches
+# to an internal F-measure. clevr::fowlkes_mallows, mclustcomp's "fmi" and the
+# textbook pair-counting closed form all agree with each other and all differ
+# from poem by up to 0.104 on this data. Implemented here from the definition --
+# the class-weighted maximum F1 over predicted clusters -- rather than copied,
+# because poem is GPL-3 and this module is MIT.
+#
+#   precision(i,j) = n_ij / |pred_j|      recall(i,j) = n_ij / |true_i|
+#   F(i,j)         = 2PR/(P+R)
+#   FM             = sum_i (|true_i|/N) * max_j F(i,j)
+fmeasure <- function(true, pred) {
+  a <- table(true, pred)
+  if (sum(a) == 0) return(0)
+  # sweep(), NOT apply(): apply() DROPS the matrix dimension when the table has
+  # a single row or column, so a k=1 partition gives a length-n vector for one
+  # term and an n x 1 matrix for the other -> "non-conformable arrays". poem's
+  # FMeasure has the same construction and the same latent bug; it never fired
+  # because no arm had returned a single cluster until cl-seurat did on
+  # duo-trapnell (213 cells, 3 truth classes, k=1).
+  prec <- sweep(a, 2, colSums(a), "/")   # n_ij / |pred_j|
+  rec  <- sweep(a, 1, rowSums(a), "/")   # n_ij / |true_i|
+  f <- 2 * rec * prec / (rec + prec)
+  f[is.na(f)] <- 0
+  sum(apply(f, 1, max) * (rowSums(a) / sum(a)))
+}
+
+partition_metrics <- function(true, pred, metrics) {
+  all <- list(
+    ARI = function() aricode::ARI(true, pred),
+    AMI = function() aricode::AMI(true, pred),
+    VM  = function() clevr::v_measure(true, pred),
+    EH  = function() clevr::homogeneity(true, pred),
+    EC  = function() clevr::completeness(true, pred),
+    FM  = function() fmeasure(true, pred)
+  )
+  unknown <- setdiff(metrics, names(all))
+  if (length(unknown)) stop("Unknown metric(s): ", paste(unknown, collapse = ", "))
+  setNames(lapply(metrics, function(m) as.numeric(all[[m]]())), metrics)
+}
+
+# Add or remove metrics here; must be provided by partition_metrics() above.
 METRICS <- c(
   "ARI",
   "AMI",
@@ -69,14 +120,7 @@ n_labels <- length(unique(merged$truths))
 k_found <- length(unique(merged$cluster))
 
 if (n_labels >= 2) {
-  result_df <- getPartitionMetrics(
-    true = merged$truths,
-    pred = merged$cluster,
-    metrics = METRICS,
-    level = "dataset"
-  )
-  scores <- as.list(result_df[1, ])
-  scores <- lapply(scores, as.numeric)
+  scores <- partition_metrics(merged$truths, merged$cluster, METRICS)
 } else {
   scores <- setNames(as.list(rep(NA_real_, length(METRICS))), METRICS)
 }
@@ -91,4 +135,9 @@ result <- c(
   scores
 )
 out <- file.path(args$output_dir, sprintf("%s_cluster_metrics.json", args$name))
-writeLines(toJSON(result, auto_unbox = TRUE, pretty = TRUE), out)
+# digits = 10, not jsonlite's default of 4. At 4 decimals the stored value
+# carries a +/-5e-05 rounding quantum, and some real effects here are only a few
+# quanta wide (paired arm differences of 0.0003-0.0014 were measured), so the
+# storage precision was within an order of magnitude of the signal. Costs
+# nothing; removes the question.
+writeLines(toJSON(result, auto_unbox = TRUE, pretty = TRUE, digits = 10), out)

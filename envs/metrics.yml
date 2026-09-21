@@ -17,6 +17,10 @@ dependencies:
 - r-data.table *
 - bioconductor-biocversion 3.22.*
 - bioconductor-poem *
+# cluster.R computes ARI/AMI/VM/EH/EC from these instead of loading poem,
+# which pulls SpatialExperiment+elsa and costs ~9.8s of a ~10.8s job.
+- r-aricode *
+- r-clevr *
 - bioconductor-cellmixs *
 - bioconductor-rhdf5 *
 - r-yaml *
